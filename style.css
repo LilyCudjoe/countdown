@@ -1,8 +1,3 @@
-/* Tailwind Configuration Object Setup */
-script#tailwind-config {
-    /* Kept inline in HTML, but styles derived are rendered below */
-}
-
 /* Glassmorphism Panels & Inputs */
 .glass-panel {
     background: rgba(15, 21, 36, 0.7);
