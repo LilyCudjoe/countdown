@@ -44,12 +44,55 @@ if (gl) {
 let events = JSON.parse(localStorage.getItem('glacier_events')) || [];
 let activeEventId = localStorage.getItem('glacier_active_id') || (events[0] ? events[0].id : null);
 let countdownInterval = null;
+let countdownEndedNotified = false;
 let selectedCategory = 'Travel';
 
 // --- Helper: Save State ---
 function saveToStorage() {
     localStorage.setItem('glacier_events', JSON.stringify(events));
     localStorage.setItem('glacier_active_id', activeEventId);
+}
+
+function playCountdownEndedSound() {
+    try {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const oscillator = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.value = 520;
+        gain.gain.value = 0.15;
+        oscillator.connect(gain);
+        gain.connect(audioCtx.destination);
+        oscillator.start();
+        oscillator.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.25);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+        oscillator.stop(audioCtx.currentTime + 0.45);
+    } catch (e) {
+        console.warn('Audio notification unavailable', e);
+    }
+}
+
+function notifyCountdownEnded(eventName) {
+    if (!('Notification' in window)) return;
+
+    if (Notification.permission === 'granted') {
+        new Notification('Countdown complete', {
+            body: `${eventName} is now live!`,
+            icon: 'https://www.google.com/s2/favicons?domain=example.com',
+        });
+        return;
+    }
+
+    if (Notification.permission !== 'denied') {
+        Notification.requestPermission().then(permission => {
+            if (permission === 'granted') {
+                new Notification('Countdown complete', {
+                    body: `${eventName} is now live!`,
+                    icon: 'https://www.google.com/s2/favicons?domain=example.com',
+                });
+            }
+        });
+    }
 }
 
 // --- UI Interactions ---
@@ -72,19 +115,6 @@ function closeAddModal() {
 }
 
 fab.addEventListener('click', openAddModal);
-
-const categoryPills = document.querySelectorAll('.category-pill');
-categoryPills.forEach(pill => {
-    pill.addEventListener('click', () => {
-        categoryPills.forEach(p => {
-            p.classList.remove('glass-panel-elevated', 'text-primary', 'border-primary/40');
-            p.classList.add('glass-panel', 'text-on-surface-variant', 'border-primary/10');
-        });
-        pill.classList.remove('glass-panel', 'text-on-surface-variant', 'border-primary/10');
-        pill.classList.add('glass-panel-elevated', 'text-primary', 'border-primary/40');
-        selectedCategory = pill.getAttribute('data-category');
-    });
-});
 
 // --- Core Logic ---
 function deleteEvent(e, id) {
@@ -131,7 +161,7 @@ function renderDashboard() {
             </div>
             <div class="flex-grow">
                 <h4 class="font-semibold text-on-surface text-sm">${event.name}</h4>
-                <p class="text-[10px] text-on-surface-variant uppercase font-medium">${event.category} • ${new Date(event.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+                <p class="text-[10px] text-on-surface-variant uppercase font-medium">${new Date(event.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
             </div>
             <div class="text-right flex items-center gap-3">
                 <div class="flex flex-col items-end">
@@ -178,11 +208,18 @@ function startCountdown() {
         if (distance < 0) {
             timerContainer.classList.add('hidden');
             passedMsg.classList.remove('hidden');
+
+            if (!countdownEndedNotified) {
+                countdownEndedNotified = true;
+                playCountdownEndedSound();
+                notifyCountdownEnded(activeEvent.name);
+            }
             return;
         }
 
         timerContainer.classList.remove('hidden');
         passedMsg.classList.add('hidden');
+        countdownEndedNotified = false;
 
         const d = Math.floor(distance / (1000 * 60 * 60 * 24));
         const h = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -211,8 +248,7 @@ document.getElementById('save-event-btn').addEventListener('click', () => {
     const newEvent = { 
         id: Date.now(), 
         name, 
-        date, 
-        category: selectedCategory 
+        date 
     };
     
     events.push(newEvent);
